@@ -1,0 +1,4 @@
+[tools]
+java = "21"
+kotlin = "2.3"
+gradle = "9.4"

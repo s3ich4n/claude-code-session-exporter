@@ -1,0 +1,39 @@
+<idea-plugin>
+    <id>com.github.claudeobsidian</id>
+    <name>Claude Code Obsidian Exporter</name>
+    <vendor>claudeobsidian</vendor>
+    <description><![CDATA[
+        Monitors Claude Code session files and exports conversations
+        to an Obsidian vault as daily markdown notes.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationService
+            serviceImplementation="com.github.claudeobsidian.settings.PluginSettings"/>
+
+        <applicationConfigurable
+            parentId="tools"
+            instance="com.github.claudeobsidian.settings.PluginSettingsConfigurable"
+            id="com.github.claudeobsidian.settings"
+            displayName="Claude Code Obsidian Exporter"/>
+
+        <notificationGroup
+            id="Claude Code Obsidian Exporter"
+            displayType="BALLOON"/>
+
+        <postStartupActivity
+            implementation="com.github.claudeobsidian.services.SessionWatcherStartupActivity"/>
+    </extensions>
+
+    <actions>
+        <action
+            id="ClaudeObsidian.ManualSync"
+            class="com.github.claudeobsidian.actions.ManualSyncAction"
+            text="Sync Claude Sessions to Obsidian"
+            description="Manually trigger Claude Code session export to Obsidian vault">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>
