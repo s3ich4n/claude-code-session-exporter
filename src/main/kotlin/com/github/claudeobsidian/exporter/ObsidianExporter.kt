@@ -4,6 +4,8 @@ import com.github.claudeobsidian.provider.NormalizedMessage
 import com.github.claudeobsidian.provider.NormalizedMessageType
 import com.github.claudeobsidian.provider.NormalizedSession
 import com.github.claudeobsidian.settings.PluginSettings
+import com.github.claudeobsidian.util.PathSanitizer
+import com.github.claudeobsidian.util.YamlEscaper
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -78,13 +80,18 @@ class ObsidianExporter(
     }
 
     internal fun resolveSessionFile(sessionId: String, date: LocalDate): Path {
-        val dateStr = dateFormatter.format(date)
-        val shortId = sessionId.take(8)
-        return vaultDir.resolve(subDir).resolve(dateStr).resolve("$shortId.md")
+        val dateStr = PathSanitizer.sanitizeComponent(dateFormatter.format(date))
+        val shortId = PathSanitizer.sanitizeComponent(sessionId.take(8))
+        val resolved = vaultDir.resolve(subDir).resolve(dateStr).resolve("$shortId.md")
+        PathSanitizer.assertInsideRoot(resolved, vaultDir)
+        return resolved
     }
 
     internal fun resolveDailyFile(date: LocalDate): Path {
-        return vaultDir.resolve(subDir).resolve("${dateFormatter.format(date)}.md")
+        val dateStr = PathSanitizer.sanitizeComponent(dateFormatter.format(date))
+        val resolved = vaultDir.resolve(subDir).resolve("$dateStr.md")
+        PathSanitizer.assertInsideRoot(resolved, vaultDir)
+        return resolved
     }
 
     internal fun buildSessionFileContent(session: NormalizedSession, date: LocalDate): String {
@@ -101,10 +108,10 @@ class ObsidianExporter(
         sb.appendLine("  - claude-session")
         sb.appendLine("  - provider/$providerTag")
         sb.appendLine("date: $dateStr")
-        sb.appendLine("session_id: ${session.sessionId}")
+        sb.appendLine("session_id: ${YamlEscaper.quote(session.sessionId)}")
         sb.appendLine("provider: $providerTag")
-        sb.appendLine("project: $projectName")
-        sb.appendLine("cwd: ${session.cwd}")
+        sb.appendLine("project: ${YamlEscaper.quote(projectName)}")
+        sb.appendLine("cwd: ${YamlEscaper.quote(session.cwd)}")
         sb.appendLine("---")
         sb.appendLine()
         sb.appendLine("# $projectName — $startTime")
@@ -132,9 +139,9 @@ class ObsidianExporter(
         sb.appendLine()
         sb.appendLine("## [$providerTag] $projectName — $startTime")
         sb.appendLine()
-        sb.appendLine("> **Session ID:** `${session.sessionId}`")
+        sb.appendLine("> **Session ID:** `${PathSanitizer.sanitizeComponent(session.sessionId)}`")
         sb.appendLine("> **Provider:** $providerTag")
-        sb.appendLine("> **Working directory:** `${session.cwd}`")
+        sb.appendLine("> **Working directory:** `${session.cwd.take(500)}`")
         sb.appendLine()
 
         for (msg in session.messages) {
