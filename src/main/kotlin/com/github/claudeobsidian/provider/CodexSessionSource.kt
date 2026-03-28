@@ -19,23 +19,37 @@ class CodexSessionSource : SessionSource {
             .toList()
     }
 
+    companion object {
+        const val MAX_FILE_SIZE_BYTES = 50L * 1024 * 1024 // 50 MB
+    }
+
     override fun parse(sessionFile: Path): NormalizedSession {
-        val lines = Files.readAllLines(sessionFile)
+        val fileSize = Files.size(sessionFile)
+        if (fileSize > MAX_FILE_SIZE_BYTES) {
+            val sessionId = sessionFile.fileName.toString().removeSuffix(".jsonl")
+            return NormalizedSession(
+                provider = SessionProvider.CODEX, sessionId = sessionId, sourcePath = sessionFile,
+                projectKey = "", startedAt = Instant.EPOCH, updatedAt = null, cwd = "",
+                messages = emptyList()
+            )
+        }
+
         val messages = mutableListOf<NormalizedMessage>()
         var sessionId = sessionFile.fileName.toString().removeSuffix(".jsonl")
         var cwd = ""
         var startedAt = Instant.EPOCH
         val rawMetadata = mutableMapOf<String, String>()
 
-        for (line in lines) {
-            if (line.isBlank()) continue
-            val json = try {
-                JsonParser.parseString(line).asJsonObject
-            } catch (_: Exception) {
-                continue
-            }
+        Files.newBufferedReader(sessionFile).use { reader ->
+            reader.lineSequence().forEach { line ->
+                if (line.isBlank()) return@forEach
+                val json = try {
+                    JsonParser.parseString(line).asJsonObject
+                } catch (_: Exception) {
+                    return@forEach
+                }
 
-            val type = json.getString("type") ?: continue
+            val type = json.getString("type") ?: return@forEach
             val timestamp = parseTimestamp(json.getString("timestamp"))
             val payload = json.getAsJsonObject("payload")
 
@@ -76,6 +90,7 @@ class CodexSessionSource : SessionSource {
                     }
                 }
                 "turn_context", "event_msg" -> {} // skip
+            }
             }
         }
 

@@ -1,34 +1,58 @@
 package com.github.claudeobsidian.parser
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.intellij.openapi.diagnostic.Logger
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 
 class SessionParser {
 
+    private val logger = Logger.getInstance(SessionParser::class.java)
+
+    companion object {
+        const val MAX_FILE_SIZE_BYTES = 50L * 1024 * 1024 // 50 MB
+    }
+
     fun parseSessionFile(jsonlPath: Path): ParsedSession {
-        val lines = Files.readAllLines(jsonlPath)
+        val fileSize = Files.size(jsonlPath)
+        if (fileSize > MAX_FILE_SIZE_BYTES) {
+            logger.warn("Skipping oversized session file ($fileSize bytes): $jsonlPath")
+            val sessionId = jsonlPath.fileName.toString().removeSuffix(".jsonl")
+            return ParsedSession(
+                SessionMetadata(sessionId, "", Instant.EPOCH, jsonlPath.parent.fileName.toString()),
+                emptyList()
+            )
+        }
+
         val messages = mutableListOf<SessionMessage>()
         var metadata: SessionMetadata? = null
 
-        for (line in lines) {
-            if (line.isBlank()) continue
-            val json = JsonParser.parseString(line).asJsonObject
-            val type = json.getString("type") ?: continue
+        Files.newBufferedReader(jsonlPath).use { reader ->
+            reader.lineSequence().forEach { line ->
+                if (line.isBlank()) return@forEach
 
-            if (metadata == null && (type == "user" || type == "assistant")) {
-                metadata = extractMetadata(json, jsonlPath)
-            }
+                val json = try {
+                    JsonParser.parseString(line).asJsonObject
+                } catch (e: Exception) {
+                    logger.warn("Skipping malformed JSONL line in $jsonlPath: ${e.message}")
+                    return@forEach
+                }
 
-            when (type) {
-                "user" -> parseUserMessage(json)?.let { messages.add(it) }
-                "assistant" -> parseAssistantMessages(json).let { messages.addAll(it) }
-                "file-history-snapshot" -> {} // skip
-                "last-prompt" -> {} // skip
+                val type = json.getString("type") ?: return@forEach
+
+                if (metadata == null && (type == "user" || type == "assistant")) {
+                    metadata = extractMetadata(json, jsonlPath)
+                }
+
+                when (type) {
+                    "user" -> parseUserMessage(json)?.let { messages.add(it) }
+                    "assistant" -> parseAssistantMessages(json).let { messages.addAll(it) }
+                    "file-history-snapshot" -> {}
+                    "last-prompt" -> {}
+                }
             }
         }
 
@@ -102,15 +126,7 @@ class SessionParser {
                             val text = obj.getString("text") ?: ""
                             if (text.isNotBlank()) {
                                 results.add(
-                                    SessionMessage(
-                                        type = MessageType.ASSISTANT_TEXT,
-                                        role = "assistant",
-                                        textContent = text,
-                                        toolName = null,
-                                        toolInput = null,
-                                        timestamp = timestamp,
-                                        uuid = uuid
-                                    )
+                                    SessionMessage(MessageType.ASSISTANT_TEXT, "assistant", text, null, null, timestamp, uuid)
                                 )
                             }
                         }
@@ -118,15 +134,7 @@ class SessionParser {
                             val toolName = obj.getString("name") ?: "unknown"
                             val input = obj.get("input")?.toString() ?: ""
                             results.add(
-                                SessionMessage(
-                                    type = MessageType.ASSISTANT_TOOL_USE,
-                                    role = "assistant",
-                                    textContent = "",
-                                    toolName = toolName,
-                                    toolInput = input,
-                                    timestamp = timestamp,
-                                    uuid = uuid
-                                )
+                                SessionMessage(MessageType.ASSISTANT_TOOL_USE, "assistant", "", toolName, input, timestamp, uuid)
                             )
                         }
                     }
@@ -136,15 +144,7 @@ class SessionParser {
                 val text = content.asString
                 if (text.isNotBlank()) {
                     results.add(
-                        SessionMessage(
-                            type = MessageType.ASSISTANT_TEXT,
-                            role = "assistant",
-                            textContent = text,
-                            toolName = null,
-                            toolInput = null,
-                            timestamp = timestamp,
-                            uuid = uuid
-                        )
+                        SessionMessage(MessageType.ASSISTANT_TEXT, "assistant", text, null, null, timestamp, uuid)
                     )
                 }
             }

@@ -6,6 +6,7 @@ import com.github.claudeobsidian.provider.CodexSessionSource
 import com.github.claudeobsidian.provider.SessionProvider
 import com.github.claudeobsidian.provider.SessionSource
 import com.github.claudeobsidian.settings.PluginSettings
+import com.github.claudeobsidian.sync.SyncState
 import com.intellij.openapi.diagnostic.Logger
 import java.nio.file.Paths
 import java.time.ZoneId
@@ -33,6 +34,7 @@ class SyncService {
             PluginSettings.ExportMode.PER_SESSION
         }
         val exporter = ObsidianExporter(vaultDir, settings.obsidianSubDir, exportMode)
+        val syncState = SyncState(vaultDir.resolve(settings.obsidianSubDir).resolve(".sync-state.json"))
 
         val enabledSources = resolveEnabledSources(settings)
         var exported = 0
@@ -43,18 +45,21 @@ class SyncService {
                 val sessionFiles = source.discover(baseDir)
 
                 for (sessionFile in sessionFiles) {
+                    val stateKey = "${source.provider.name.lowercase()}:${sessionFile.fileName}"
+
+                    if (syncState.isUpToDate(stateKey, sessionFile)) {
+                        skipped++
+                        continue
+                    }
+
                     try {
                         val session = source.parse(sessionFile)
                         val sessionDate = session.startedAt
                             .atZone(ZoneId.systemDefault())
                             .toLocalDate()
 
-                        if (exporter.isAlreadyExported(session.sessionId, sessionDate)) {
-                            skipped++
-                            continue
-                        }
-
-                        exporter.export(session)
+                        val outputPath = exporter.export(session)
+                        syncState.markExported(stateKey, sessionFile, outputPath.toString())
                         exported++
                     } catch (e: UnsupportedOperationException) {
                         logger.info("Parsing not yet implemented for ${source.provider}: $sessionFile")
