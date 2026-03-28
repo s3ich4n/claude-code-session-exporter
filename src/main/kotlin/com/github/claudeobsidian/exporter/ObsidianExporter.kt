@@ -1,8 +1,8 @@
 package com.github.claudeobsidian.exporter
 
-import com.github.claudeobsidian.parser.MessageType
-import com.github.claudeobsidian.parser.ParsedSession
-import com.github.claudeobsidian.parser.SessionMessage
+import com.github.claudeobsidian.provider.NormalizedMessage
+import com.github.claudeobsidian.provider.NormalizedMessageType
+import com.github.claudeobsidian.provider.NormalizedSession
 import com.github.claudeobsidian.settings.PluginSettings
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,7 +20,7 @@ class ObsidianExporter(
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
-    fun export(session: ParsedSession): Path {
+    fun export(session: NormalizedSession): Path {
         return when (exportMode) {
             PluginSettings.ExportMode.PER_SESSION -> exportPerSession(session)
             PluginSettings.ExportMode.DAILY -> exportDaily(session)
@@ -39,12 +39,12 @@ class ObsidianExporter(
         }
     }
 
-    private fun exportPerSession(session: ParsedSession): Path {
-        val sessionDate = session.metadata.startedAt
+    private fun exportPerSession(session: NormalizedSession): Path {
+        val sessionDate = session.startedAt
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
 
-        val sessionFile = resolveSessionFile(session.metadata.sessionId, sessionDate)
+        val sessionFile = resolveSessionFile(session.sessionId, sessionDate)
         if (Files.exists(sessionFile)) return sessionFile
 
         Files.createDirectories(sessionFile.parent)
@@ -53,8 +53,8 @@ class ObsidianExporter(
         return sessionFile
     }
 
-    private fun exportDaily(session: ParsedSession): Path {
-        val sessionDate = session.metadata.startedAt
+    private fun exportDaily(session: NormalizedSession): Path {
+        val sessionDate = session.startedAt
             .atZone(ZoneId.systemDefault())
             .toLocalDate()
 
@@ -65,7 +65,7 @@ class ObsidianExporter(
 
         if (Files.exists(dailyFile)) {
             val existing = Files.readString(dailyFile)
-            if (existing.contains(sessionAnchorId(session.metadata.sessionId))) {
+            if (existing.contains(sessionAnchorId(session.sessionId))) {
                 return dailyFile
             }
             Files.writeString(dailyFile, "\n\n$markdown", StandardOpenOption.APPEND)
@@ -87,21 +87,24 @@ class ObsidianExporter(
         return vaultDir.resolve(subDir).resolve("${dateFormatter.format(date)}.md")
     }
 
-    internal fun buildSessionFileContent(session: ParsedSession, date: LocalDate): String {
+    internal fun buildSessionFileContent(session: NormalizedSession, date: LocalDate): String {
         val sb = StringBuilder()
-        val projectName = extractProjectName(session.metadata.projectPath)
-        val startTime = session.metadata.startedAt
+        val projectName = extractProjectName(session.projectKey)
+        val startTime = session.startedAt
             .atZone(ZoneId.systemDefault())
             .format(timeFormatter)
         val dateStr = dateFormatter.format(date)
+        val providerTag = session.provider.name.lowercase()
 
         sb.appendLine("---")
         sb.appendLine("tags:")
         sb.appendLine("  - claude-session")
+        sb.appendLine("  - provider/$providerTag")
         sb.appendLine("date: $dateStr")
-        sb.appendLine("session_id: ${session.metadata.sessionId}")
+        sb.appendLine("session_id: ${session.sessionId}")
+        sb.appendLine("provider: $providerTag")
         sb.appendLine("project: $projectName")
-        sb.appendLine("cwd: ${session.metadata.cwd}")
+        sb.appendLine("cwd: ${session.cwd}")
         sb.appendLine("---")
         sb.appendLine()
         sb.appendLine("# $projectName — $startTime")
@@ -114,22 +117,24 @@ class ObsidianExporter(
         return sb.toString()
     }
 
-    internal fun renderSessionSection(session: ParsedSession): String {
+    internal fun renderSessionSection(session: NormalizedSession): String {
         val sb = StringBuilder()
-        val anchor = sessionAnchorId(session.metadata.sessionId)
+        val anchor = sessionAnchorId(session.sessionId)
 
-        val projectName = extractProjectName(session.metadata.projectPath)
-        val startTime = session.metadata.startedAt
+        val projectName = extractProjectName(session.projectKey)
+        val startTime = session.startedAt
             .atZone(ZoneId.systemDefault())
             .format(timeFormatter)
+        val providerTag = session.provider.name.lowercase()
 
         sb.appendLine("---")
         sb.appendLine("<!-- $anchor -->")
         sb.appendLine()
-        sb.appendLine("## $projectName — $startTime")
+        sb.appendLine("## [$providerTag] $projectName — $startTime")
         sb.appendLine()
-        sb.appendLine("> **Session ID:** `${session.metadata.sessionId}`")
-        sb.appendLine("> **Working directory:** `${session.metadata.cwd}`")
+        sb.appendLine("> **Session ID:** `${session.sessionId}`")
+        sb.appendLine("> **Provider:** $providerTag")
+        sb.appendLine("> **Working directory:** `${session.cwd}`")
         sb.appendLine()
 
         for (msg in session.messages) {
@@ -139,21 +144,24 @@ class ObsidianExporter(
         return sb.toString()
     }
 
-    internal fun renderMessage(msg: SessionMessage): String {
+    internal fun renderMessage(msg: NormalizedMessage): String {
         return when (msg.type) {
-            MessageType.USER -> {
+            NormalizedMessageType.USER -> {
                 val cleaned = stripInternalTags(msg.textContent)
                 if (cleaned.isBlank()) ""
                 else "### User\n\n$cleaned\n"
             }
-            MessageType.ASSISTANT_TEXT -> {
+            NormalizedMessageType.ASSISTANT_TEXT -> {
                 "### Assistant\n\n${msg.textContent}\n"
             }
-            MessageType.ASSISTANT_TOOL_USE -> {
+            NormalizedMessageType.ASSISTANT_TOOL_USE -> {
                 val input = msg.toolInput?.let { summarizeToolInput(it) } ?: ""
                 "#### Tool: `${msg.toolName}`\n\n$input\n"
             }
-            else -> ""
+            NormalizedMessageType.SYSTEM -> {
+                "### System\n\n${msg.textContent}\n"
+            }
+            NormalizedMessageType.OTHER -> ""
         }
     }
 
@@ -165,7 +173,7 @@ tags:
 date: $formatted
 ---
 
-# Claude Code Sessions — $formatted"""
+# Sessions — $formatted"""
     }
 
     private fun sessionAnchorId(sessionId: String): String =

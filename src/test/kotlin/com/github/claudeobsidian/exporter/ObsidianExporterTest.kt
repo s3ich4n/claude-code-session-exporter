@@ -1,9 +1,9 @@
 package com.github.claudeobsidian.exporter
 
-import com.github.claudeobsidian.parser.MessageType
-import com.github.claudeobsidian.parser.ParsedSession
-import com.github.claudeobsidian.parser.SessionMessage
-import com.github.claudeobsidian.parser.SessionMetadata
+import com.github.claudeobsidian.provider.NormalizedMessage
+import com.github.claudeobsidian.provider.NormalizedMessageType
+import com.github.claudeobsidian.provider.NormalizedSession
+import com.github.claudeobsidian.provider.SessionProvider
 import com.github.claudeobsidian.settings.PluginSettings
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
@@ -26,31 +26,34 @@ class ObsidianExporterTest {
 
     private fun sampleSession(
         sessionId: String = "test-session-123",
-        projectPath: String = "-home-user-myproject",
+        provider: SessionProvider = SessionProvider.CLAUDE,
+        projectKey: String = "-home-user-myproject",
         cwd: String = "/home/user/myproject",
         startedAt: Instant = Instant.parse("2026-03-15T10:00:00Z"),
-        messages: List<SessionMessage> = listOf(
-            SessionMessage(
-                type = MessageType.USER,
-                role = "user",
+        messages: List<NormalizedMessage> = listOf(
+            NormalizedMessage(
+                type = NormalizedMessageType.USER,
                 textContent = "hello",
                 toolName = null,
                 toolInput = null,
-                timestamp = Instant.parse("2026-03-15T10:00:00Z"),
-                uuid = "msg-1"
+                timestamp = Instant.parse("2026-03-15T10:00:00Z")
             ),
-            SessionMessage(
-                type = MessageType.ASSISTANT_TEXT,
-                role = "assistant",
+            NormalizedMessage(
+                type = NormalizedMessageType.ASSISTANT_TEXT,
                 textContent = "Hi there!",
                 toolName = null,
                 toolInput = null,
-                timestamp = Instant.parse("2026-03-15T10:00:05Z"),
-                uuid = "msg-2"
+                timestamp = Instant.parse("2026-03-15T10:00:05Z")
             )
         )
-    ) = ParsedSession(
-        metadata = SessionMetadata(sessionId, cwd, startedAt, projectPath),
+    ) = NormalizedSession(
+        provider = provider,
+        sessionId = sessionId,
+        sourcePath = Path.of("/tmp/fake.jsonl"),
+        projectKey = projectKey,
+        startedAt = startedAt,
+        updatedAt = null,
+        cwd = cwd,
         messages = messages
     )
 
@@ -99,6 +102,18 @@ class ObsidianExporterTest {
             assertThat(content).contains("session_id: test-session-123")
             assertThat(content).contains("project: user/myproject")
             assertThat(content).contains("cwd: /home/user/myproject")
+        }
+
+        @Test
+        fun `includes provider tag in frontmatter`() {
+            val exporter = createExporter()
+            val session = sampleSession()
+
+            val outputFile = exporter.export(session)
+            val content = Files.readString(outputFile)
+
+            assertThat(content).contains("provider: claude")
+            assertThat(content).contains("provider/claude")
         }
 
         @Test
@@ -156,7 +171,7 @@ class ObsidianExporterTest {
             assertThat(outputFile).exists()
             assertThat(outputFile.fileName.toString()).isEqualTo("2026-03-15.md")
             val content = Files.readString(outputFile)
-            assertThat(content).contains("# Claude Code Sessions — 2026-03-15")
+            assertThat(content).contains("# Sessions — 2026-03-15")
             assertThat(content).contains("session:test-session-123")
         }
 
@@ -168,14 +183,12 @@ class ObsidianExporterTest {
                 sessionId = "sess-2",
                 startedAt = Instant.parse("2026-03-15T14:00:00Z"),
                 messages = listOf(
-                    SessionMessage(
-                        type = MessageType.USER,
-                        role = "user",
+                    NormalizedMessage(
+                        type = NormalizedMessageType.USER,
                         textContent = "second session",
                         toolName = null,
                         toolInput = null,
-                        timestamp = Instant.parse("2026-03-15T14:00:00Z"),
-                        uuid = "msg-3"
+                        timestamp = Instant.parse("2026-03-15T14:00:00Z")
                     )
                 )
             )
@@ -212,6 +225,17 @@ class ObsidianExporterTest {
 
             assertThat(outputFile.parent.fileName.toString()).isEqualTo("my-notes")
         }
+
+        @Test
+        fun `includes provider in daily section header`() {
+            val exporter = createExporter(mode = PluginSettings.ExportMode.DAILY)
+            val session = sampleSession()
+
+            exporter.export(session)
+
+            val content = Files.readString(exporter.resolveDailyFile(LocalDate.of(2026, 3, 15)))
+            assertThat(content).contains("[claude]")
+        }
     }
 
     @Nested
@@ -222,14 +246,12 @@ class ObsidianExporterTest {
             val exporter = createExporter()
             val session = sampleSession(
                 messages = listOf(
-                    SessionMessage(
-                        type = MessageType.ASSISTANT_TOOL_USE,
-                        role = "assistant",
+                    NormalizedMessage(
+                        type = NormalizedMessageType.ASSISTANT_TOOL_USE,
                         textContent = "",
                         toolName = "Bash",
                         toolInput = """{"command":"git status"}""",
-                        timestamp = Instant.parse("2026-03-15T10:00:05Z"),
-                        uuid = "msg-tool"
+                        timestamp = Instant.parse("2026-03-15T10:00:05Z")
                     )
                 )
             )
@@ -276,9 +298,25 @@ class ObsidianExporterTest {
         @Test
         fun `extracts readable project name from path`() {
             val exporter = createExporter()
-            val session = sampleSession(projectPath = "-home-user-workspace-myproject")
+            val session = sampleSession(projectKey = "-home-user-workspace-myproject")
             val rendered = exporter.renderSessionSection(session)
             assertThat(rendered).contains("workspace/myproject")
+        }
+    }
+
+    @Nested
+    inner class MultiProvider {
+
+        @Test
+        fun `codex session includes codex provider tag`() {
+            val exporter = createExporter()
+            val session = sampleSession(provider = SessionProvider.CODEX)
+
+            val outputFile = exporter.export(session)
+            val content = Files.readString(outputFile)
+
+            assertThat(content).contains("provider: codex")
+            assertThat(content).contains("provider/codex")
         }
     }
 }
