@@ -14,7 +14,10 @@ import javax.swing.JPanel
 class PluginSettingsConfigurable : Configurable {
 
     private var mainPanel: JPanel? = null
+    private val claudeEnabledCheckbox = JBCheckBox("Enable Claude Code")
     private val claudeBaseDirField = TextFieldWithBrowseButton()
+    private val codexEnabledCheckbox = JBCheckBox("Enable Codex CLI")
+    private val codexBaseDirField = TextFieldWithBrowseButton()
     private val obsidianVaultField = TextFieldWithBrowseButton()
     private val obsidianSubDirField = JBTextField()
     private val exportModeCombo = ComboBox(DefaultComboBoxModel(arrayOf("Per Session", "Daily")))
@@ -32,6 +35,12 @@ class PluginSettingsConfigurable : Configurable {
             null,
             folderDescriptor
         )
+        codexBaseDirField.addBrowseFolderListener(
+            "Select Codex Base Directory",
+            "Directory where Codex CLI stores data (usually ~/.codex, or CODEX_HOME)",
+            null,
+            folderDescriptor
+        )
         obsidianVaultField.addBrowseFolderListener(
             "Select Obsidian Vault Directory",
             "Root directory of your Obsidian vault",
@@ -40,10 +49,23 @@ class PluginSettingsConfigurable : Configurable {
         )
 
         mainPanel = panel {
-            group("Directories") {
+            group("Providers") {
+                row {
+                    cell(claudeEnabledCheckbox)
+                }
                 row("Claude base directory:") {
                     cell(claudeBaseDirField).resizableColumn()
                 }
+                separator()
+                row {
+                    cell(codexEnabledCheckbox)
+                }
+                row("Codex base directory:") {
+                    cell(codexBaseDirField).resizableColumn()
+                        .comment("Defaults to ~/.codex or \$CODEX_HOME")
+                }
+            }
+            group("Output") {
                 row("Obsidian vault directory:") {
                     cell(obsidianVaultField).resizableColumn()
                 }
@@ -51,8 +73,6 @@ class PluginSettingsConfigurable : Configurable {
                     cell(obsidianSubDirField).resizableColumn()
                         .comment("Folder inside vault for session notes (e.g. claude-sessions)")
                 }
-            }
-            group("Export") {
                 row("Export mode:") {
                     cell(exportModeCombo)
                         .comment("Per Session: one file per session ID / Daily: all sessions grouped by date")
@@ -74,7 +94,10 @@ class PluginSettingsConfigurable : Configurable {
 
     override fun isModified(): Boolean {
         val s = PluginSettings.getInstance().state
-        return claudeBaseDirField.text != s.claudeBaseDir ||
+        return claudeEnabledCheckbox.isSelected != s.claudeEnabled ||
+                claudeBaseDirField.text != s.claudeBaseDir ||
+                codexEnabledCheckbox.isSelected != s.codexEnabled ||
+                codexBaseDirField.text != s.codexBaseDir ||
                 obsidianVaultField.text != s.obsidianVaultDir ||
                 obsidianSubDirField.text != s.obsidianSubDir ||
                 selectedExportMode() != s.exportMode ||
@@ -85,7 +108,10 @@ class PluginSettingsConfigurable : Configurable {
     override fun apply() {
         PluginSettings.getInstance().loadState(
             PluginSettings.State(
+                claudeEnabled = claudeEnabledCheckbox.isSelected,
                 claudeBaseDir = claudeBaseDirField.text,
+                codexEnabled = codexEnabledCheckbox.isSelected,
+                codexBaseDir = codexBaseDirField.text,
                 obsidianVaultDir = obsidianVaultField.text,
                 obsidianSubDir = obsidianSubDirField.text,
                 exportMode = selectedExportMode(),
@@ -97,7 +123,10 @@ class PluginSettingsConfigurable : Configurable {
 
     override fun reset() {
         val s = PluginSettings.getInstance().state
+        claudeEnabledCheckbox.isSelected = s.claudeEnabled
         claudeBaseDirField.text = s.claudeBaseDir
+        codexEnabledCheckbox.isSelected = s.codexEnabled
+        codexBaseDirField.text = s.codexBaseDir
         obsidianVaultField.text = s.obsidianVaultDir
         obsidianSubDirField.text = s.obsidianSubDir
         exportModeCombo.selectedIndex = if (s.exportMode == PluginSettings.ExportMode.DAILY.name) 1 else 0

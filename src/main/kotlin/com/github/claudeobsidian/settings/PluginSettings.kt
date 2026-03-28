@@ -14,7 +14,10 @@ import com.intellij.openapi.components.Storage
 class PluginSettings : PersistentStateComponent<PluginSettings.State> {
 
     data class State(
+        var claudeEnabled: Boolean = true,
         var claudeBaseDir: String = defaultClaudeBaseDir(),
+        var codexEnabled: Boolean = false,
+        var codexBaseDir: String = defaultCodexBaseDir(),
         var obsidianVaultDir: String = "",
         var obsidianSubDir: String = "claude-sessions",
         var exportMode: String = ExportMode.PER_SESSION.name,
@@ -42,6 +45,13 @@ class PluginSettings : PersistentStateComponent<PluginSettings.State> {
         fun defaultClaudeBaseDir(): String {
             val home = System.getProperty("user.home")
             return "$home/.claude"
+        }
+
+        fun defaultCodexBaseDir(): String {
+            val envHome = System.getenv("CODEX_HOME")
+            if (!envHome.isNullOrBlank()) return envHome
+            val home = System.getProperty("user.home")
+            return "$home/.codex"
         }
     }
 }
