@@ -2,6 +2,8 @@ package com.github.claudeobsidian.services
 
 import com.github.claudeobsidian.exporter.ObsidianExporter
 import com.github.claudeobsidian.provider.ClaudeSessionSource
+import com.github.claudeobsidian.provider.CodexSessionSource
+import com.github.claudeobsidian.provider.SessionProvider
 import com.github.claudeobsidian.provider.SessionSource
 import com.github.claudeobsidian.settings.PluginSettings
 import com.intellij.openapi.diagnostic.Logger
@@ -12,8 +14,9 @@ class SyncService {
 
     private val logger = Logger.getInstance(SyncService::class.java)
 
-    private val sources: List<SessionSource> = listOf(
-        ClaudeSessionSource()
+    private val allSources: Map<SessionProvider, SessionSource> = mapOf(
+        SessionProvider.CLAUDE to ClaudeSessionSource(),
+        SessionProvider.CODEX to CodexSessionSource()
     )
 
     fun sync(): SyncResult {
@@ -31,12 +34,12 @@ class SyncService {
         }
         val exporter = ObsidianExporter(vaultDir, settings.obsidianSubDir, exportMode)
 
+        val enabledSources = resolveEnabledSources(settings)
         var exported = 0
         var skipped = 0
 
-        for (source in sources) {
+        for ((source, baseDir) in enabledSources) {
             try {
-                val baseDir = resolveBaseDir(source, settings)
                 val sessionFiles = source.discover(baseDir)
 
                 for (sessionFile in sessionFiles) {
@@ -53,6 +56,8 @@ class SyncService {
 
                         exporter.export(session)
                         exported++
+                    } catch (e: UnsupportedOperationException) {
+                        logger.info("Parsing not yet implemented for ${source.provider}: $sessionFile")
                     } catch (e: Exception) {
                         logger.warn("Failed to process session file: $sessionFile", e)
                     }
@@ -65,11 +70,22 @@ class SyncService {
         return SyncResult(exported, skipped)
     }
 
-    private fun resolveBaseDir(source: SessionSource, settings: PluginSettings.State): java.nio.file.Path {
-        return when (source.provider) {
-            com.github.claudeobsidian.provider.SessionProvider.CLAUDE -> Paths.get(settings.claudeBaseDir)
-            com.github.claudeobsidian.provider.SessionProvider.CODEX -> Paths.get(settings.claudeBaseDir) // placeholder
+    private fun resolveEnabledSources(settings: PluginSettings.State): List<Pair<SessionSource, java.nio.file.Path>> {
+        val result = mutableListOf<Pair<SessionSource, java.nio.file.Path>>()
+
+        if (settings.claudeEnabled) {
+            allSources[SessionProvider.CLAUDE]?.let {
+                result.add(it to Paths.get(settings.claudeBaseDir))
+            }
         }
+
+        if (settings.codexEnabled) {
+            allSources[SessionProvider.CODEX]?.let {
+                result.add(it to Paths.get(settings.codexBaseDir))
+            }
+        }
+
+        return result
     }
 
     data class SyncResult(
