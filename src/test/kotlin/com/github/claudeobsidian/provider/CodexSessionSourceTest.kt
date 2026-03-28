@@ -75,11 +75,11 @@ class CodexSessionSourceTest {
     }
 
     @Test
-    fun `parse throws UnsupportedOperationException`() {
+    fun `parse handles empty file gracefully`() {
         val file = tempDir.resolve("rollout-test.jsonl")
-        Files.writeString(file, "{}")
+        Files.writeString(file, "")
 
-        assertThatThrownBy { source.parse(file) }
-            .isInstanceOf(UnsupportedOperationException::class.java)
+        val session = source.parse(file)
+        assertThat(session.messages).isEmpty()
     }
 }
