@@ -70,7 +70,7 @@ class ObsidianExporterTest {
             assertThat(outputFile).exists()
             assertThat(outputFile.fileName.toString()).isEqualTo("test-ses.md")
             val content = Files.readString(outputFile)
-            assertThat(content).contains("session_id: test-session-123")
+            assertThat(content).contains("session_id: \"test-session-123\"")
             assertThat(content).contains("### User")
             assertThat(content).contains("hello")
             assertThat(content).contains("### Assistant")
@@ -99,9 +99,9 @@ class ObsidianExporterTest {
             assertThat(content).startsWith("---\ntags:")
             assertThat(content).contains("claude-session")
             assertThat(content).contains("date: 2026-03-15")
-            assertThat(content).contains("session_id: test-session-123")
-            assertThat(content).contains("project: user/myproject")
-            assertThat(content).contains("cwd: /home/user/myproject")
+            assertThat(content).contains("session_id: \"test-session-123\"")
+            assertThat(content).contains("project: \"user/myproject\"")
+            assertThat(content).contains("cwd: \"/home/user/myproject\"")
         }
 
         @Test
